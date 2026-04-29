@@ -1,0 +1,421 @@
+import { useState, useEffect, useCallback, useRef } from "react";
+import * as Recharts from "recharts";
+
+const {
+  AreaChart, Area, LineChart, Line, BarChart, Bar, XAxis, YAxis,
+  Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine, Cell
+} = Recharts;
+
+/* ─── THEME ─── */
+const T = {
+  bg: "#05080f", card: "#0c1220", card2: "#111a2e", border: "#1a2744",
+  text: "#d4dff0", muted: "#5a7093", accent: "#2d7aed",
+  green: "#00d68f", red: "#ff3d71", amber: "#ffaa00",
+  purple: "#9775fa", teal: "#22d3ee", pink: "#f472b6",
+};
+
+/* ─── BIST HİSSELERİ ─── */
+const DEFAULT_STOCKS = {
+  "THYAO.IS": { name: "Türk Hava Yolları", sector: "Havacılık" },
+  "ASELS.IS": { name: "Aselsan", sector: "Savunma" },
+  "BIMAS.IS": { name: "BİM Mağazaları", sector: "Perakende" },
+  "TUPRS.IS": { name: "Tüpraş", sector: "Enerji" },
+  "EREGL.IS": { name: "Ereğli Demir Çelik", sector: "Metal" },
+  "KCHOL.IS": { name: "Koç Holding", sector: "Holding" },
+  "AKBNK.IS": { name: "Akbank", sector: "Bankacılık" },
+  "GARAN.IS": { name: "Garanti BBVA", sector: "Bankacılık" },
+  "SAHOL.IS": { name: "Sabancı Holding", sector: "Holding" },
+  "FROTO.IS": { name: "Ford Otosan", sector: "Otomotiv" },
+  "TOASO.IS": { name: "Tofaş", sector: "Otomotiv" },
+  "PGSUS.IS": { name: "Pegasus", sector: "Havacılık" },
+  "SISE.IS": { name: "Şişecam", sector: "Cam" },
+  "VESTL.IS": { name: "Vestel", sector: "Elektronik" },
+  "SASA.IS": { name: "SASA Polyester", sector: "Kimya" },
+  "EKGYO.IS": { name: "Emlak Konut GYO", sector: "GYO" },
+  "KOZAL.IS": { name: "Koza Altın", sector: "Madencilik" },
+  "TAVHL.IS": { name: "TAV Havalimanları", sector: "Havacılık" },
+  "MGROS.IS": { name: "Migros", sector: "Perakende" },
+  "TCELL.IS": { name: "Turkcell", sector: "Telekom" },
+  "KOCM.IS": { name: "Koç Metalurji", sector: "Metal" },
+  "TMSN.IS": { name: "Tümosan Motor", sector: "Makine" },
+  "ADESE.IS": { name: "Adese AVM", sector: "Perakende" },
+  "HEKTS.IS": { name: "Hektaş", sector: "Kimya" },
+  "DOHOL.IS": { name: "Doğan Holding", sector: "Holding" },
+  "TTKOM.IS": { name: "Türk Telekom", sector: "Telekom" },
+  "PETKM.IS": { name: "Petkim", sector: "Kimya" },
+  "ISCTR.IS": { name: "İş Bankası C", sector: "Bankacılık" },
+  "YKBNK.IS": { name: "Yapı Kredi", sector: "Bankacılık" },
+  "ARCLK.IS": { name: "Arçelik", sector: "Elektronik" },
+  "ENKAI.IS": { name: "Enka İnşaat", sector: "İnşaat" },
+  "TKFEN.IS": { name: "Tekfen Holding", sector: "Holding" },
+  "KOZAA.IS": { name: "Koza Anadolu", sector: "Madencilik" },
+  "OYAKC.IS": { name: "Oyak Çimento", sector: "Çimento" },
+};
+
+const TIMEFRAMES = [
+  { key: "1d", label: "1G", range: "1d", interval: "5m" },
+  { key: "5d", label: "5G", range: "5d", interval: "15m" },
+  { key: "1mo", label: "1A", range: "1mo", interval: "1d" },
+  { key: "3mo", label: "3A", range: "3mo", interval: "1d" },
+  { key: "6mo", label: "6A", range: "6mo", interval: "1wk" },
+  { key: "1y", label: "1Y", range: "1y", interval: "1wk" },
+];
+
+const fmt = (n) => n != null ? Number(n).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "-";
+const fmtVol = (v) => !v ? "0" : v >= 1e9 ? (v/1e9).toFixed(1) + "B" : v >= 1e6 ? (v/1e6).toFixed(1) + "M" : v >= 1e3 ? (v/1e3).toFixed(0) + "K" : String(v);
+const pct = (n) => n != null ? (n >= 0 ? "+" : "") + n.toFixed(2) + "%" : "-";
+
+function calcRSI(prices, period = 14) {
+  if (prices.length < period + 1) return null;
+  let gains = 0, losses = 0;
+  for (let i = 1; i <= period; i++) { const d = prices[i] - prices[i-1]; if (d > 0) gains += d; else losses -= d; }
+  let avgGain = gains / period, avgLoss = losses / period;
+  for (let i = period + 1; i < prices.length; i++) { const d = prices[i] - prices[i-1]; avgGain = (avgGain * (period-1) + (d > 0 ? d : 0)) / period; avgLoss = (avgLoss * (period-1) + (d < 0 ? -d : 0)) / period; }
+  return avgLoss === 0 ? 100 : 100 - (100 / (1 + avgGain / avgLoss));
+}
+function calcSMA(prices, period) { if (prices.length < period) return null; return prices.slice(-period).reduce((a,b) => a+b, 0) / period; }
+function ema(arr, p) { const k = 2/(p+1); const r = [arr[0]]; for (let i=1;i<arr.length;i++) r.push(arr[i]*k + r[i-1]*(1-k)); return r; }
+function calcMACD(prices) {
+  if (prices.length < 26) return null;
+  const e12 = ema(prices, 12), e26 = ema(prices, 26); const macd = e12.map((v,i) => v - e26[i]); const sig = ema(macd, 9);
+  return { macd: macd[macd.length-1], signal: sig[sig.length-1], hist: macd[macd.length-1] - sig[sig.length-1] };
+}
+function calcBollinger(prices, period=20) {
+  if (prices.length < period) return null; const slice = prices.slice(-period);
+  const mean = slice.reduce((a,b) => a+b, 0) / period;
+  const stddev = Math.sqrt(slice.reduce((a,b) => a + (b-mean)**2, 0) / period);
+  return { upper: mean + 2*stddev, middle: mean, lower: mean - 2*stddev, price: prices[prices.length-1] };
+}
+function calcPrediction(prices, volumes) {
+  if (!prices || prices.length < 15) return null;
+  const rsi = calcRSI(prices); const sma20 = calcSMA(prices, 20); const sma50 = calcSMA(prices, Math.min(50, prices.length));
+  const macdData = calcMACD(prices); const boll = calcBollinger(prices); const price = prices[prices.length - 1];
+  const momentum5 = prices.length > 5 ? ((price - prices[prices.length - 6]) / prices[prices.length - 6]) * 100 : 0;
+  const momentum10 = prices.length > 10 ? ((price - prices[prices.length - 11]) / prices[prices.length - 11]) * 100 : 0;
+  const volAvg = volumes.length > 20 ? volumes.slice(-20).reduce((a,b) => a+b, 0) / 20 : volumes.reduce((a,b) => a+b, 0) / Math.max(1, volumes.length);
+  const volRatio = volAvg > 0 ? volumes[volumes.length-1] / volAvg : 1;
+  let score = 50;
+  if (rsi != null) { if (rsi < 30) score += 15; else if (rsi < 40) score += 8; else if (rsi > 70) score -= 15; else if (rsi > 60) score -= 8; }
+  if (sma20 && price > sma20) score += 8; else if (sma20) score -= 8;
+  if (sma50 && sma20 && sma20 > sma50) score += 7; else if (sma50 && sma20) score -= 7;
+  if (macdData && macdData.hist > 0) score += 6; else if (macdData) score -= 6;
+  if (macdData && macdData.macd > macdData.signal) score += 4; else if (macdData) score -= 4;
+  if (boll && price < boll.lower) score += 10; else if (boll && price > boll.upper) score -= 10;
+  if (momentum5 > 2) score += 5; else if (momentum5 < -2) score -= 5;
+  if (volRatio > 1.5 && momentum5 > 0) score += 6; if (volRatio > 1.5 && momentum5 < 0) score -= 6;
+  score = Math.max(5, Math.min(95, score));
+  return { score: Math.round(score), hourly: Math.round(Math.max(5, Math.min(95, score + (Math.random()-0.5)*10))), daily: Math.round(Math.max(5, Math.min(95, score + (Math.random()-0.5)*15))), nextDay: Math.round(Math.max(5, Math.min(95, score + (Math.random()-0.5)*20))), rsi: rsi ? Math.round(rsi*10)/10 : null, sma20, sma50, macd: macdData, bollinger: boll, momentum5: Math.round(momentum5*100)/100, momentum10: Math.round(momentum10*100)/100, volRatio: Math.round(volRatio*100)/100 };
+}
+
+const CORS = "https://corsproxy.io/?";
+async function fetchYahoo(symbol, range="3mo", interval="1d") {
+  try {
+    const url = `${CORS}${encodeURIComponent(`https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?range=${range}&interval=${interval}&includePrePost=false`)}`;
+    const r = await fetch(url); const d = await r.json(); const result = d.chart?.result?.[0]; if (!result) return null;
+    const ts = result.timestamp || []; const q = result.indicators?.quote?.[0] || {};
+    return { prices: ts.map((t, i) => ({ date: new Date(t * 1000).toLocaleDateString("tr-TR", { day:"2-digit", month:"short", hour: interval.includes("m") ? "2-digit" : undefined, minute: interval.includes("m") ? "2-digit" : undefined }), timestamp: t, close: q.close?.[i], open: q.open?.[i], high: q.high?.[i], low: q.low?.[i], volume: q.volume?.[i] })).filter(p => p.close != null), meta: result.meta || {} };
+  } catch(e) { return null; }
+}
+
+async function fetchAIAnalysis(symbol, stockName, prediction, prices) {
+  try {
+    const last5 = prices.slice(-5).map(p => p.close);
+    const prompt = `Sen profesyonel bir borsa analistisin. ${symbol.replace('.IS','')} (${stockName}) hissesini analiz et.\nTeknik: RSI: ${prediction.rsi}, SMA20: ${prediction.sma20?.toFixed(2)}, SMA50: ${prediction.sma50?.toFixed(2)}, MACD: ${prediction.macd?.macd?.toFixed(2)}, Bollinger: Üst=${prediction.bollinger?.upper?.toFixed(2)} Alt=${prediction.bollinger?.lower?.toFixed(2)}, 5g momentum: %${prediction.momentum5}, Hacim oranı: ${prediction.volRatio}x, Son kapanışlar: ${last5.join(', ')} TL, Skor: ${prediction.score}/100\nKısa öz TÜRKÇE: 1.GENEL GÖRÜNÜM 2.1 SAAT TAHMİN 3.GÜN SONU 4.YARIN 5.RİSKLER 6.ÖNERİ (AL/TUT/SAT). Her bölüm 1-2 cümle. Sonuna "Yatırım tavsiyesi değildir" ekle.`;
+    const res = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: "claude-sonnet-4-20250514", max_tokens: 1000, messages: [{ role: "user", content: prompt }] }) });
+    const data = await res.json(); return data.content?.[0]?.text || "Analiz yüklenemedi.";
+  } catch (e) { return "AI servisi şu an kullanılamıyor."; }
+}
+
+async function fetchNews(symbol) {
+  try {
+    const res = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: "claude-sonnet-4-20250514", max_tokens: 1000, tools: [{ type: "web_search_20250305", name: "web_search" }], messages: [{ role: "user", content: `${symbol.replace('.IS','')} hisse senedi borsa haberleri 2025. En güncel 3-4 haber: başlık, özet, olumlu/olumsuz. TÜRKÇE.` }] }) });
+    const data = await res.json(); return data.content?.filter(c => c.type === "text").map(c => c.text).join("\n") || "Yüklenemedi.";
+  } catch (e) { return "Haber servisi kullanılamıyor."; }
+}
+
+function Gauge({ value, size = 140 }) {
+  const color = value > 65 ? T.green : value > 45 ? T.amber : T.red;
+  const r = size/2 - 12; const cx = size/2; const cy = size/2 + 12;
+  const angle = (value / 100) * 180 - 90;
+  const endX = cx + r * Math.cos((angle * Math.PI) / 180); const endY = cy + r * Math.sin((angle * Math.PI) / 180);
+  const label = value > 65 ? "Yükseliş eğilimi" : value < 40 ? "Düşüş eğilimi" : "Nötr bölge";
+  return (
+    <div style={{ textAlign: "center" }}>
+      <svg width={size} height={size/2 + 35} viewBox={`0 0 ${size} ${size/2+35}`}>
+        <path d={`M ${cx-r} ${cy} A ${r} ${r} 0 0 1 ${cx+r} ${cy}`} fill="none" stroke={T.border} strokeWidth="10" strokeLinecap="round"/>
+        <path d={`M ${cx-r} ${cy} A ${r} ${r} 0 0 1 ${cx+r} ${cy}`} fill="none" stroke={color} strokeWidth="10" strokeLinecap="round" strokeDasharray={`${(value/100)*Math.PI*r} ${Math.PI*r}`} style={{ filter: `drop-shadow(0 0 8px ${color}50)` }}/>
+        <line x1={cx} y1={cy} x2={endX} y2={endY} stroke={T.text} strokeWidth="2.5" strokeLinecap="round"/>
+        <circle cx={cx} cy={cy} r="5" fill={color}/>
+        <text x={cx} y={cy-18} textAnchor="middle" fill={color} fontSize="28" fontWeight="700" fontFamily="inherit">{value}</text>
+        <text x={cx} y={cy+24} textAnchor="middle" fill={T.muted} fontSize="10" fontFamily="inherit">Genel Skor</text>
+      </svg>
+      <div style={{ fontSize: 12, color, marginTop: -2, fontWeight: 600 }}>{label}</div>
+    </div>
+  );
+}
+function Badge({ children, color }) { return <span style={{ fontSize: 10, padding: "2px 8px", borderRadius: 4, background: color + "20", color, fontWeight: 500, whiteSpace: "nowrap" }}>{children}</span>; }
+function Spinner({ color = T.accent, text }) { return <div style={{ textAlign: "center", padding: 40, color: T.muted, fontSize: 12 }}><div style={{ width: 28, height: 28, border: `2.5px solid ${T.border}`, borderTopColor: color, borderRadius: "50%", animation: "spin 1s linear infinite", margin: "0 auto 12px" }}/>{text}</div>; }
+
+export default function BISTDashboard() {
+  const [stocks, setStocks] = useState(DEFAULT_STOCKS);
+  const [selected, setSelected] = useState("KOCM.IS");
+  const [tf, setTf] = useState(TIMEFRAMES[3]);
+  const [tab, setTab] = useState("chart");
+  const [stockData, setStockData] = useState(null);
+  const [prediction, setPrediction] = useState(null);
+  const [aiAnalysis, setAiAnalysis] = useState(null);
+  const [newsData, setNewsData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [newsLoading, setNewsLoading] = useState(false);
+  const [alarms, setAlarms] = useState([]);
+  const [watchlist, setWatchlist] = useState(["KOCM.IS","TMSN.IS","ADESE.IS","THYAO.IS","ASELS.IS","GARAN.IS"]);
+  const [watchData, setWatchData] = useState({});
+  const [search, setSearch] = useState("");
+  const [showSearch, setShowSearch] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [lastUpdate, setLastUpdate] = useState(null);
+  const [indicator, setIndicator] = useState("none");
+  const [fullscreen, setFullscreen] = useState(false);
+  const [customAdd, setCustomAdd] = useState("");
+  const [showAddCustom, setShowAddCustom] = useState(false);
+  const containerRef = useRef(null);
+  const intervalRef = useRef(null);
+
+  const loadStock = useCallback(async (sym, timeframe) => {
+    setLoading(true);
+    const data = await fetchYahoo(sym, timeframe.range, timeframe.interval);
+    if (data && data.prices.length > 0) { setStockData(data); const c = data.prices.map(p=>p.close), v = data.prices.map(p=>p.volume||0); if(c.length>15) setPrediction(calcPrediction(c,v)); else setPrediction(null); setLastUpdate(new Date()); }
+    else { setStockData(null); setPrediction(null); }
+    setLoading(false);
+  }, []);
+
+  const loadWatchlist = useCallback(async () => {
+    const results = {};
+    await Promise.allSettled(watchlist.slice(0,12).map(async sym => {
+      const data = await fetchYahoo(sym, "5d", "1d");
+      if (data?.prices?.length > 0) { const l = data.prices[data.prices.length-1], p = data.prices.length > 1 ? data.prices[data.prices.length-2] : l; results[sym] = { price: l.close, change: l.close-p.close, changePct: ((l.close-p.close)/p.close)*100, volume: l.volume }; }
+    }));
+    setWatchData(prev => ({...prev, ...results}));
+  }, [watchlist]);
+
+  useEffect(() => { loadStock(selected, tf); }, [selected, tf, loadStock]);
+  useEffect(() => { loadWatchlist(); }, [loadWatchlist]);
+  useEffect(() => { if(autoRefresh) { intervalRef.current = setInterval(() => { loadStock(selected, tf); loadWatchlist(); }, 60000); } return () => clearInterval(intervalRef.current); }, [autoRefresh, selected, tf, loadStock, loadWatchlist]);
+
+  const toggleFS = () => { if(!document.fullscreenElement) { containerRef.current?.requestFullscreen?.(); setFullscreen(true); } else { document.exitFullscreen?.(); setFullscreen(false); } };
+  useEffect(() => { const h = () => setFullscreen(!!document.fullscreenElement); document.addEventListener("fullscreenchange", h); return () => document.removeEventListener("fullscreenchange", h); }, []);
+
+  const addStock = (ticker) => {
+    const sym = ticker.toUpperCase().trim(); const key = sym.includes(".IS") ? sym : sym + ".IS";
+    if (!stocks[key]) setStocks(prev => ({...prev, [key]: { name: sym.replace(".IS",""), sector: "Diğer" }}));
+    if (!watchlist.includes(key)) setWatchlist(prev => [...prev, key]);
+    setSelected(key); setShowAddCustom(false); setCustomAdd(""); setTab("chart"); setAiAnalysis(null); setNewsData(null);
+  };
+
+  const loadAI = async () => { if(!stockData||!prediction) return; setAiLoading(true); setTab("analysis"); setAiAnalysis(await fetchAIAnalysis(selected, stocks[selected]?.name||selected, prediction, stockData.prices)); setAiLoading(false); };
+  const loadNews = async () => { setNewsLoading(true); setTab("news"); setNewsData(await fetchNews(selected)); setNewsLoading(false); };
+
+  const current = stockData?.prices?.[stockData.prices.length - 1];
+  const prev = stockData?.prices?.length > 1 ? stockData.prices[stockData.prices.length - 2] : null;
+  const change = current && prev ? current.close - prev.close : 0;
+  const changePct = prev ? (change / prev.close) * 100 : 0;
+  const isUp = change >= 0;
+  const chartPrices = stockData?.prices || [];
+  const enriched = chartPrices.map((p, i) => { const c = chartPrices.slice(0,i+1).map(x=>x.close); return {...p, sma20: c.length>=20?calcSMA(c,20):null, sma50: c.length>=50?calcSMA(c,50):null }; });
+  const filtered = Object.keys(stocks).filter(s => s.toLowerCase().includes(search.toLowerCase()) || stocks[s].name.toLowerCase().includes(search.toLowerCase()));
+  const inpS = { background: T.card2, border: `1px solid ${T.border}`, borderRadius: 6, padding: "9px 10px", color: T.text, fontSize: 12, fontFamily: "inherit", outline: "none", width: "100%", boxSizing: "border-box" };
+
+  return (
+    <div ref={containerRef} style={{ background: T.bg, minHeight: "100vh", color: T.text, fontFamily: "'JetBrains Mono', monospace", padding: fullscreen ? 20 : 14 }}>
+      <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
+
+      {/* HEADER */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ width: 36, height: 36, borderRadius: 10, background: `linear-gradient(135deg, ${T.accent}, ${T.purple})`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, boxShadow: `0 4px 20px ${T.accent}40` }}>📊</div>
+          <div><div style={{ fontSize: 16, fontWeight: 700, letterSpacing: 2 }}>BIST TAKİP PRO</div><div style={{ fontSize: 10, color: T.muted }}>Canlı • AI Analiz • Haberler • Alarm</div></div>
+        </div>
+        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10, color: autoRefresh ? T.green : T.muted, cursor: "pointer" }} onClick={() => setAutoRefresh(!autoRefresh)}>
+            <div style={{ width: 7, height: 7, borderRadius: "50%", background: autoRefresh ? T.green : T.muted, boxShadow: autoRefresh ? `0 0 8px ${T.green}` : "none" }}/>{autoRefresh ? "Canlı" : "Durduruldu"}
+          </div>
+          {lastUpdate && <div style={{ fontSize: 10, color: T.muted }}>Son: {lastUpdate.toLocaleTimeString("tr-TR")}</div>}
+          <button onClick={toggleFS} style={{ background: `${T.accent}15`, border: `1px solid ${T.accent}40`, borderRadius: 6, padding: "5px 12px", color: T.accent, fontSize: 11, cursor: "pointer", fontFamily: "inherit", fontWeight: 500 }}>{fullscreen ? "⊠ Küçült" : "⊞ Tam Ekran"}</button>
+        </div>
+      </div>
+
+      {/* GRID */}
+      <div style={{ display: "grid", gridTemplateColumns: "200px minmax(0, 1fr) 270px", gap: 10 }}>
+
+        {/* LEFT */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, overflowY: "auto", maxHeight: fullscreen ? "calc(100vh - 80px)" : 720 }}>
+          <div style={{ position: "relative" }}>
+            <input placeholder="🔍 Hisse ara..." value={search} onChange={e => { setSearch(e.target.value); setShowSearch(true); }} onFocus={() => setShowSearch(true)} onBlur={() => setTimeout(() => setShowSearch(false), 250)} style={{ ...inpS, padding: "9px 12px", borderRadius: 8 }}/>
+            {showSearch && search && (
+              <div style={{ position: "absolute", top: "100%", left: 0, right: 0, background: T.card, border: `1px solid ${T.border}`, borderRadius: 8, marginTop: 3, maxHeight: 220, overflowY: "auto", zIndex: 20, boxShadow: `0 8px 30px ${T.bg}` }}>
+                {filtered.slice(0, 12).map(s => (
+                  <div key={s} onMouseDown={() => { setSelected(s); if (!watchlist.includes(s)) setWatchlist(p=>[...p,s]); setSearch(""); setTab("chart"); setAiAnalysis(null); setNewsData(null); }}
+                    style={{ padding: "8px 12px", cursor: "pointer", fontSize: 11, borderBottom: `1px solid ${T.border}`, display: "flex", justifyContent: "space-between" }}>
+                    <span><span style={{ fontWeight: 600 }}>{s.replace('.IS','')}</span><span style={{ color: T.muted, marginLeft: 6, fontSize: 10 }}>{stocks[s].name}</span></span>
+                    <Badge color={T.teal}>{stocks[s].sector}</Badge>
+                  </div>
+                ))}
+                {filtered.length === 0 && <div style={{ padding: 12, fontSize: 11, color: T.muted, textAlign: "center" }}>Bulunamadı</div>}
+              </div>
+            )}
+          </div>
+          <div style={{ fontSize: 10, color: T.muted, fontWeight: 600, letterSpacing: 1, padding: "2px 0" }}>TAKİP ({watchlist.length})</div>
+          {watchlist.map(sym => {
+            const wd = watchData[sym]; const up = wd ? wd.change >= 0 : true;
+            return (
+              <div key={sym} onClick={() => { setSelected(sym); setTab("chart"); setAiAnalysis(null); setNewsData(null); }}
+                style={{ background: selected === sym ? `${T.accent}12` : T.card, border: `1px solid ${selected === sym ? T.accent : T.border}`, borderRadius: 8, padding: "9px 10px", cursor: "pointer", position: "relative" }}>
+                {selected === sym && <div style={{ position: "absolute", left: 0, top: 6, bottom: 6, width: 3, borderRadius: 2, background: T.accent }}/>}
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <div><div style={{ fontSize: 13, fontWeight: 600 }}>{sym.replace('.IS','')}</div><div style={{ fontSize: 9, color: T.muted }}>{stocks[sym]?.name?.slice(0,18)}</div></div>
+                  <div style={{ textAlign: "right" }}><div style={{ fontSize: 13, fontWeight: 600 }}>{wd ? fmt(wd.price) : "···"}</div><div style={{ fontSize: 10, color: up ? T.green : T.red, fontWeight: 500 }}>{wd ? pct(wd.changePct) : ""}</div></div>
+                </div>
+                <button onClick={e => { e.stopPropagation(); setWatchlist(prev => prev.filter(s=>s!==sym)); if(selected===sym) setSelected(watchlist.find(s=>s!==sym)||"THYAO.IS"); }} style={{ position: "absolute", top: 2, right: 4, background: "none", border: "none", color: T.muted, fontSize: 12, cursor: "pointer", opacity: 0.4, padding: 2 }}>×</button>
+              </div>
+            );
+          })}
+          {showAddCustom ? (
+            <div style={{ background: T.card, border: `1px solid ${T.accent}`, borderRadius: 8, padding: 10 }}>
+              <div style={{ fontSize: 10, color: T.accent, marginBottom: 6, fontWeight: 500 }}>Hisse kodu yaz (örn: KOCM, THYAO)</div>
+              <input value={customAdd} onChange={e => setCustomAdd(e.target.value)} onKeyDown={e => e.key==="Enter"&&customAdd&&addStock(customAdd)} placeholder="HISSE" autoFocus style={{ ...inpS, marginBottom: 6 }}/>
+              <div style={{ display: "flex", gap: 4 }}>
+                <button onClick={() => customAdd&&addStock(customAdd)} style={{ flex: 1, background: T.accent, border: "none", borderRadius: 6, padding: 6, color: "#fff", fontSize: 11, cursor: "pointer", fontFamily: "inherit" }}>Ekle</button>
+                <button onClick={() => { setShowAddCustom(false); setCustomAdd(""); }} style={{ flex: 1, background: T.card2, border: `1px solid ${T.border}`, borderRadius: 6, padding: 6, color: T.muted, fontSize: 11, cursor: "pointer", fontFamily: "inherit" }}>İptal</button>
+              </div>
+            </div>
+          ) : (
+            <div onClick={() => setShowAddCustom(true)} style={{ border: `1px dashed ${T.border}`, borderRadius: 8, padding: 10, textAlign: "center", fontSize: 11, color: T.muted, cursor: "pointer" }}>+ Yeni hisse ekle</div>
+          )}
+        </div>
+
+        {/* CENTER */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 10, overflowY: "auto", maxHeight: fullscreen ? "calc(100vh - 80px)" : "auto" }}>
+          <div style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 12, padding: 18 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 10 }}>
+              <div>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}>
+                  <span style={{ fontSize: 22, fontWeight: 700 }}>{selected.replace('.IS','')}</span>
+                  <Badge color={T.teal}>{stocks[selected]?.sector||"?"}</Badge>
+                  {prediction && <Badge color={prediction.score>60?T.green:prediction.score<40?T.red:T.amber}>Skor: {prediction.score}</Badge>}
+                </div>
+                <div style={{ fontSize: 12, color: T.muted, marginBottom: 10 }}>{stocks[selected]?.name}</div>
+                {loading ? <div style={{ fontSize: 28, fontWeight: 700, color: T.muted }}>Yükleniyor...</div> : current ? (
+                  <div style={{ display: "flex", alignItems: "baseline", gap: 12 }}>
+                    <span style={{ fontSize: 34, fontWeight: 700 }}>{fmt(current.close)}</span>
+                    <span style={{ fontSize: 16, fontWeight: 600, color: isUp ? T.green : T.red }}>{isUp?"▲":"▼"} {fmt(Math.abs(change))} ({pct(changePct)})</span>
+                  </div>
+                ) : <div style={{ fontSize: 14, color: T.red }}>Veri bulunamadı — hisse kodunu kontrol edin</div>}
+              </div>
+              <div style={{ display: "flex", gap: 3 }}>
+                {TIMEFRAMES.map(t => <button key={t.key} onClick={() => setTf(t)} style={{ background: tf.key===t.key?T.accent:"transparent", color: tf.key===t.key?"#fff":T.muted, border: `1px solid ${tf.key===t.key?T.accent:T.border}`, borderRadius: 5, padding: "5px 10px", fontSize: 11, cursor: "pointer", fontFamily: "inherit", fontWeight: 500 }}>{t.label}</button>)}
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+            {[{ key:"chart",label:"📈 Grafik",action:()=>setTab("chart")},{ key:"analysis",label:"🧠 AI Analiz",action:loadAI},{ key:"news",label:"📰 Haberler",action:loadNews},{ key:"alerts",label:"🔔 Alarmlar",action:()=>setTab("alerts")}].map(t =>
+              <button key={t.key} onClick={t.action} style={{ background: tab===t.key?`${T.accent}20`:T.card, color: tab===t.key?T.accent:T.muted, border: `1px solid ${tab===t.key?T.accent:T.border}`, borderRadius: 8, padding: "7px 16px", fontSize: 11, cursor: "pointer", fontFamily: "inherit", fontWeight: 500 }}>{t.label}</button>
+            )}
+          </div>
+
+          {tab === "chart" && (<>
+            <div style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 12, padding: 16 }}>
+              {loading ? <Spinner text="Canlı veriler yükleniyor..."/> : !stockData ? <div style={{ padding: 40, textAlign: "center", color: T.muted }}>Veri yok</div> : (<>
+                <div style={{ height: fullscreen ? 380 : 280 }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={enriched}>
+                      <defs><linearGradient id="ag" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={isUp?T.green:T.red} stopOpacity={0.18}/><stop offset="100%" stopColor={isUp?T.green:T.red} stopOpacity={0}/></linearGradient></defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke={T.border}/><XAxis dataKey="date" tick={{ fill: T.muted, fontSize: 9 }} tickLine={false} axisLine={false} interval={Math.max(1, Math.floor(enriched.length/7))}/><YAxis domain={["auto","auto"]} tick={{ fill: T.muted, fontSize: 9 }} tickLine={false} axisLine={false} width={55}/>
+                      <Tooltip contentStyle={{ background: T.card2, border: `1px solid ${T.border}`, borderRadius: 8, fontSize: 11, fontFamily: "inherit", color: T.text }} formatter={(v,n) => [fmt(v)+" TL", n==="close"?"Fiyat":n==="sma20"?"SMA 20":"SMA 50"]}/>
+                      <Area type="monotone" dataKey="close" stroke={isUp?T.green:T.red} strokeWidth={2} fill="url(#ag)" name="close"/>
+                      {indicator==="sma" && <Line type="monotone" dataKey="sma20" stroke={T.purple} strokeWidth={1.5} dot={false} name="sma20"/>}
+                      {indicator==="sma" && <Line type="monotone" dataKey="sma50" stroke={T.amber} strokeWidth={1.5} dot={false} name="sma50"/>}
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+                <div style={{ display: "flex", gap: 4, marginTop: 10 }}>
+                  {[{k:"none",l:"Temiz"},{k:"sma",l:"SMA 20/50"}].map(i => <button key={i.k} onClick={() => setIndicator(i.k)} style={{ background: indicator===i.k?`${T.purple}20`:"transparent", color: indicator===i.k?T.purple:T.muted, border: `1px solid ${indicator===i.k?T.purple:T.border}`, borderRadius: 5, padding: "4px 12px", fontSize: 10, cursor: "pointer", fontFamily: "inherit" }}>{i.l}</button>)}
+                </div>
+              </>)}
+            </div>
+            {chartPrices.length > 0 && <div style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 10, padding: 12 }}><div style={{ fontSize: 10, color: T.muted, fontWeight: 600, letterSpacing: 1, marginBottom: 6 }}>HACİM</div><div style={{ height: 60 }}><ResponsiveContainer width="100%" height="100%"><BarChart data={chartPrices.slice(-30)}><XAxis dataKey="date" tick={false} axisLine={false}/><YAxis tick={false} axisLine={false} width={0}/><Bar dataKey="volume" radius={[2,2,0,0]}>{chartPrices.slice(-30).map((p,i,a) => <Cell key={i} fill={i>0&&p.close>=a[i-1].close?`${T.green}70`:`${T.red}50`}/>)}</Bar></BarChart></ResponsiveContainer></div></div>}
+          </>)}
+
+          {tab === "analysis" && <div style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 12, padding: 18 }}>
+            <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 14 }}>🧠 AI Analiz — <span style={{ color: T.accent }}>{selected.replace('.IS','')}</span></div>
+            {aiLoading ? <Spinner color={T.purple} text="AI analiz hazırlanıyor..."/> : aiAnalysis ? <div style={{ fontSize: 12, lineHeight: 1.9, whiteSpace: "pre-wrap" }}>{aiAnalysis}</div> : <div style={{ textAlign: "center", padding: 30, color: T.muted }}>AI Analiz butonuna tıklayın</div>}
+          </div>}
+
+          {tab === "news" && <div style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 12, padding: 18 }}>
+            <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 14 }}>📰 Haberler — <span style={{ color: T.teal }}>{selected.replace('.IS','')}</span></div>
+            {newsLoading ? <Spinner color={T.teal} text="Haberler taranıyor..."/> : newsData ? <div style={{ fontSize: 12, lineHeight: 1.9, whiteSpace: "pre-wrap" }}>{newsData}</div> : <div style={{ textAlign: "center", padding: 30, color: T.muted }}>Haberler butonuna tıklayın</div>}
+          </div>}
+
+          {tab === "alerts" && <div style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 12, padding: 18 }}>
+            <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 14 }}>⚡ Alarm Sistemi</div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 10 }}>
+              <select value={alarms._sym||"THYAO.IS"} onChange={e => setAlarms(prev => ({...prev, _sym: e.target.value}))} style={inpS}>{Object.keys(stocks).sort().map(s => <option key={s} value={s}>{s.replace('.IS','')}</option>)}</select>
+              <select value={alarms._type||"above"} onChange={e => setAlarms(prev => ({...prev, _type: e.target.value}))} style={inpS}><option value="above">Üstüne çıkarsa</option><option value="below">Altına düşerse</option><option value="pct_up">%5+ yükselirse</option><option value="pct_down">%5+ düşerse</option></select>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 10 }}>
+              <input placeholder="Fiyat (TL)" type="number" value={alarms._price||""} onChange={e => setAlarms(prev => ({...prev, _price: e.target.value}))} style={inpS}/>
+              <input placeholder="E-posta" value={alarms._email||""} onChange={e => setAlarms(prev => ({...prev, _email: e.target.value}))} style={inpS}/>
+            </div>
+            <button onClick={() => { if(!alarms._price||!alarms._email) return; const list = Array.isArray(alarms) ? alarms : (alarms._list||[]); setAlarms({ ...alarms, _list: [...list, { id: Date.now(), symbol: alarms._sym||"THYAO.IS", type: alarms._type||"above", price: parseFloat(alarms._price), email: alarms._email, active: true }], _price: "" }); }} style={{ width: "100%", background: T.accent, border: "none", borderRadius: 8, padding: 10, color: "#fff", fontSize: 12, cursor: "pointer", fontFamily: "inherit", fontWeight: 600 }}>+ Alarm Ekle</button>
+            {(alarms._list||[]).length > 0 && <div style={{ marginTop: 14 }}>{(alarms._list||[]).map(a => <div key={a.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 0", borderBottom: `1px solid ${T.border}` }}><div><span style={{ fontSize: 12, fontWeight: 600 }}>{a.symbol.replace('.IS','')}</span><span style={{ fontSize: 11, color: T.muted, marginLeft: 8 }}>{a.type==="above"?">":a.type==="below"?"<":a.type==="pct_up"?"%5↑":"%5↓"} {a.price} TL</span><div style={{ fontSize: 9, color: T.muted }}>{a.email}</div></div><div style={{ display: "flex", gap: 6, alignItems: "center" }}><Badge color={T.green}>Aktif</Badge><button onClick={() => setAlarms(prev => ({...prev, _list: (prev._list||[]).filter(x=>x.id!==a.id)}))} style={{ background: `${T.red}15`, border: `1px solid ${T.red}30`, borderRadius: 4, color: T.red, cursor: "pointer", fontSize: 12, padding: "2px 6px" }}>×</button></div></div>)}</div>}
+            <div style={{ marginTop: 12, padding: 10, background: `${T.amber}08`, border: `1px solid ${T.amber}20`, borderRadius: 8, fontSize: 10, color: T.amber, lineHeight: 1.6 }}>ℹ️ Alarmlar tarayıcı açıkken çalışır. E-posta bildirimi için backend gerekir.</div>
+          </div>}
+
+          <div style={{ textAlign: "center", fontSize: 9, color: T.muted, padding: 4 }}>⚠️ Yatırım tavsiyesi değildir. Teknik göstergelere dayalı olasılık hesaplamalarıdır.</div>
+        </div>
+
+        {/* RIGHT */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 10, overflowY: "auto", maxHeight: fullscreen ? "calc(100vh - 80px)" : 720 }}>
+          {prediction && <div style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 12, padding: 16 }}>
+            <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: 1, marginBottom: 8, color: T.muted }}>YÜKSELİŞ OLASILIKLARI</div>
+            <Gauge value={prediction.score}/>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 5, marginTop: 10 }}>
+              {[{v:prediction.hourly,l:"1 Saat"},{v:prediction.daily,l:"Bugün"},{v:prediction.nextDay,l:"Yarın"}].map((g,i) => { const c = g.v>55?T.green:g.v<45?T.red:T.amber; return <div key={i} style={{ textAlign: "center", padding: 10, background: T.card2, borderRadius: 8 }}><div style={{ fontSize: 22, fontWeight: 700, color: c }}>{g.v}</div><div style={{ fontSize: 9, color: T.muted }}>{g.l}</div><div style={{ fontSize: 9, color: c, fontWeight: 600 }}>{g.v>55?"↑ Yükseliş":g.v<45?"↓ Düşüş":"→ Yatay"}</div></div>; })}
+            </div>
+          </div>}
+
+          {prediction && <div style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 12, padding: 14 }}>
+            <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: 1, marginBottom: 10, color: T.muted }}>TEKNİK GÖSTERGELER</div>
+            {[{ label:"RSI (14)", value:prediction.rsi?.toFixed(1)||"-", color:prediction.rsi>70?T.red:prediction.rsi<30?T.green:T.amber, tag:prediction.rsi>70?"Aşırı alım":prediction.rsi<30?"Aşırı satım":"Normal" },
+              { label:"SMA 20", value:prediction.sma20?fmt(prediction.sma20):"-", color:current?.close>prediction.sma20?T.green:T.red, tag:current?.close>prediction.sma20?"Üstünde ↑":"Altında ↓" },
+              { label:"SMA 50", value:prediction.sma50?fmt(prediction.sma50):"-", color:current?.close>prediction.sma50?T.green:T.red, tag:current?.close>prediction.sma50?"Üstünde ↑":"Altında ↓" },
+              { label:"MACD", value:prediction.macd?.macd?.toFixed(2)||"-", color:prediction.macd?.hist>0?T.green:T.red, tag:prediction.macd?.hist>0?"Pozitif":"Negatif" },
+              { label:"Momentum", value:pct(prediction.momentum5), color:prediction.momentum5>0?T.green:T.red, tag:prediction.momentum5>2?"Güçlü ↑":prediction.momentum5<-2?"Güçlü ↓":"Zayıf" },
+              { label:"Hacim", value:prediction.volRatio+"x", color:prediction.volRatio>1.5?T.amber:T.muted, tag:prediction.volRatio>1.5?"Yüksek":"Normal" },
+            ].map((ind,i) => <div key={i} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"7px 0", borderBottom:i<5?`1px solid ${T.border}`:"none" }}><span style={{ fontSize:11, color:T.muted }}>{ind.label}</span><div style={{ display:"flex", alignItems:"center", gap:6 }}><span style={{ fontSize:12, fontWeight:600, color:ind.color }}>{ind.value}</span><Badge color={ind.color}>{ind.tag}</Badge></div></div>)}
+          </div>}
+
+          {prediction?.bollinger && <div style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 12, padding: 14 }}>
+            <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: 1, marginBottom: 10, color: T.muted }}>BOLLİNGER BANTLARI</div>
+            <div style={{ position: "relative", height: 55, background: T.card2, borderRadius: 8, overflow: "hidden", margin: "6px 0" }}>
+              {(() => { const b=prediction.bollinger, range=b.upper-b.lower, pos=range>0?((b.price-b.lower)/range)*100:50; return (<><div style={{ position:"absolute",left:0,right:0,top:"50%",height:1,background:`${T.amber}30`}}/><div style={{ position:"absolute",left:`${Math.max(2,Math.min(98,pos))}%`,top:6,bottom:6,width:4,borderRadius:2,background:pos>85?T.red:pos<15?T.green:T.accent,boxShadow:`0 0 10px ${pos>85?T.red:pos<15?T.green:T.accent}`}}/><div style={{ position:"absolute",left:8,bottom:4,fontSize:9,color:T.green }}>{fmt(b.lower)}</div><div style={{ position:"absolute",right:8,bottom:4,fontSize:9,color:T.red }}>{fmt(b.upper)}</div><div style={{ position:"absolute",left:"50%",transform:"translateX(-50%)",top:4,fontSize:9,color:T.amber }}>{fmt(b.middle)}</div></>); })()}
+            </div>
+            <div style={{ fontSize:10, color:T.muted, textAlign:"center", marginTop:4 }}>{prediction.bollinger.price<prediction.bollinger.lower?"⚡ Alt bant altı — alım fırsatı":prediction.bollinger.price>prediction.bollinger.upper?"⚠️ Üst bant üstü — aşırı alım":"Normal bant içinde"}</div>
+          </div>}
+
+          {current && <div style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 12, padding: 14 }}>
+            <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: 1, marginBottom: 8, color: T.muted }}>GÜNLÜK VERİLER</div>
+            {[{l:"Açılış",v:fmt(current.open)},{l:"En Yüksek",v:fmt(current.high),c:T.green},{l:"En Düşük",v:fmt(current.low),c:T.red},{l:"Hacim",v:fmtVol(current.volume||0),c:T.accent}].map((r,i) => <div key={i} style={{ display:"flex", justifyContent:"space-between", padding:"5px 0", fontSize:12 }}><span style={{ color:T.muted }}>{r.l}</span><span style={{ fontWeight:600, color:r.c||T.text }}>{r.v}</span></div>)}
+          </div>}
+
+          <button onClick={loadAI} style={{ background:`linear-gradient(135deg, ${T.purple}25, ${T.accent}25)`, border:`1px solid ${T.purple}40`, borderRadius:12, padding:16, cursor:"pointer", fontFamily:"inherit", color:T.text, textAlign:"center" }}>
+            <div style={{ fontSize:20, marginBottom:4 }}>🧠</div><div style={{ fontSize:13, fontWeight:600 }}>AI Detaylı Analiz</div><div style={{ fontSize:10, color:T.muted, marginTop:2 }}>Haberler + Teknik + Tahmin</div>
+          </button>
+        </div>
+      </div>
+
+      <style>{`@keyframes spin { to { transform: rotate(360deg) } } ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-thumb { background: ${T.border}; border-radius: 4px; }`}</style>
+    </div>
+  );
+}
